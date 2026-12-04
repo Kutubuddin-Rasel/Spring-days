@@ -1,23 +1,15 @@
 'use client';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { memo, Suspense, useRef, useState } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { Environment, Lightformer, PerformanceMonitor } from '@react-three/drei';
 import SnowParticles from './SnowParticles';
 import CherryBlossomParticles from './CherryBlossomParticles';
 import { useStoryStore } from '@/store/useStoryStore';
 import * as THREE from 'three';
-import { useRef, useMemo } from 'react';
 
 // ─────────────────────────────────────────────────────────────
-//  Sky colour palette — 5-stop gradient that syncs perfectly
-//  with the story beats:
-//
-//   0.00 → Deep winter midnight  (#08101f)
-//   0.25 → Dusky blue-grey      (#1a2640)
-//   0.50 → Pre-dawn mauve       (#3d2540)
-//   0.70 → First light peach    (#c4768a)
-//   0.85 → Full spring blossom  (#fce9f0)
-//   1.00 → Bright spring day    (#fdf4f7)
+//  Sky colour palette — 7-stop gradient synced to story beats
 // ─────────────────────────────────────────────────────────────
-
 interface ColorStop {
   t: THREE.Color;
   at: number;
@@ -33,7 +25,17 @@ const SKY_STOPS: ColorStop[] = [
   { t: new THREE.Color('#e8a5bc'), at: 1.00 },
 ];
 
-// Sample the multi-stop palette at position t ∈ [0,1]
+const WINTER_AMB = new THREE.Color('#1d2e4f');
+const SPRING_AMB = new THREE.Color('#fff0e0');
+const WINTER_SUN = new THREE.Color('#dcf0ff');
+const SPRING_SUN = new THREE.Color('#ffe8b0');
+const WINTER_RIM = new THREE.Color('#7cc8ff');
+const SPRING_RIM = new THREE.Color('#ffe0a0');
+
+const INITIAL_BG_ARGS: [string] = ['#08101f'];
+const INITIAL_FOG_ARGS: [string, number] = ['#08101f', 0.032];
+const ENV_BG_ARGS: [string] = ['#04091a'];
+
 function sampleSky(t: number, out: THREE.Color): THREE.Color {
   t = Math.min(1, Math.max(0, t));
   for (let i = 1; i < SKY_STOPS.length; i++) {
@@ -41,7 +43,6 @@ function sampleSky(t: number, out: THREE.Color): THREE.Color {
     const curr = SKY_STOPS[i];
     if (t <= curr.at) {
       const local = (t - prev.at) / (curr.at - prev.at);
-      // Smoothstep for a buttery crossfade
       const s = local * local * (3 - 2 * local);
       out.lerpColors(prev.t, curr.t, s);
       return out;
@@ -52,137 +53,188 @@ function sampleSky(t: number, out: THREE.Color): THREE.Color {
 }
 
 // ─────────────────────────────────────────────────────────────
-//  EnvironmentManager — runs inside the Canvas
-//  Manages background, fog, ambient & directional lights,
-//  all smoothly interpolated every frame.
+//  Local Procedural HDR Studio IBL — high-contrast Lightformers
+//  over deep midnight sapphire backdrop for crisp crystal glints
 // ─────────────────────────────────────────────────────────────
-function EnvironmentManager() {
-  const { scene } = useThree();
+const ProceduralEnvironment = memo(function ProceduralEnvironment() {
+  return (
+    <Environment resolution={128} frames={1} background={false} environmentIntensity={1.25}>
+      <color attach="background" args={ENV_BG_ARGS} />
+      {/* Intense moonlight / key specular highlight */}
+      <Lightformer
+        form="rect"
+        intensity={14.0}
+        color="#ffffff"
+        scale={[2.4, 2.4, 1]}
+        position={[5, 6, 7]}
+        target={[0, 0, 0]}
+      />
+      {/* Crisp zenith pinpoint sparkle */}
+      <Lightformer
+        form="circle"
+        intensity={18.0}
+        color="#e6f7ff"
+        scale={[1.5, 1.5, 1]}
+        position={[-3, 7, 6]}
+        target={[0, 0, 0]}
+      />
+      {/* Narrow overhead cyan horizon reflection band */}
+      <Lightformer
+        form="rect"
+        intensity={6.5}
+        color="#c8ebff"
+        scale={[14, 1.4, 1]}
+        position={[0, 9, 1]}
+        rotation={[Math.PI / 2, 0, 0]}
+      />
+      {/* Cool sapphire-silver rim kicker */}
+      <Lightformer
+        form="rect"
+        intensity={7.5}
+        color="#88c8ff"
+        scale={[2.5, 10, 1]}
+        position={[-8, 2, -3]}
+        target={[0, 0, 0]}
+      />
+      {/* Soft rose-violet horizon prism accent */}
+      <Lightformer
+        form="rect"
+        intensity={4.5}
+        color="#f0b8ff"
+        scale={[12, 1.2, 1]}
+        position={[4, -3, -7]}
+        target={[0, 0, 0]}
+      />
+    </Environment>
+  );
+});
 
-  // Persistent refs — no re-renders, just mutations
-  const bgColor = useRef(new THREE.Color('#08101f'));
-  const fogColor = useRef(new THREE.Color('#08101f'));
+// ─────────────────────────────────────────────────────────────
+//  EnvironmentManager — manages background, fog & lights via refs
+// ─────────────────────────────────────────────────────────────
+const EnvironmentManager = memo(function EnvironmentManager() {
+  const bgColorRef = useRef<THREE.Color>(null);
+  const fogRef = useRef<THREE.FogExp2>(null);
+  const skyScratchRef = useRef(new THREE.Color('#08101f'));
+
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
   const fillRef = useRef<THREE.DirectionalLight>(null);
   const rimRef = useRef<THREE.DirectionalLight>(null);
 
-  // Current smoothed progress
-  const smoothProg = useRef(0);
+  const smoothProgRef = useRef<number | null>(null);
 
   useFrame((_, delta) => {
     const raw = useStoryStore.getState().scrollProgress;
     const dt = Math.min(delta, 0.05);
 
-    // ── Exponential smooth — feels like iOS spring ──
-    // tau ≈ 0.18s → very responsive but never jarring
-    const alpha = 1 - Math.exp(-dt / 0.18);
-    smoothProg.current += (raw - smoothProg.current) * alpha;
-    const p = smoothProg.current;
+    if (smoothProgRef.current === null) {
+      smoothProgRef.current = raw;
+    } else {
+      const alpha = 1 - Math.exp(-dt / 0.18);
+      smoothProgRef.current += (raw - smoothProgRef.current) * alpha;
+    }
+    const p = smoothProgRef.current;
 
-    // ── Background ──
-    sampleSky(p, bgColor.current);
-    scene.background = bgColor.current;
+    // Single sky evaluation shared between background and exponential fog
+    const sky = sampleSky(p, skyScratchRef.current);
+    bgColorRef.current?.copy(sky);
 
-    // ── Fog — haze thickens near/after transition ──
-    sampleSky(p, fogColor.current);
-    if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.color.copy(fogColor.current);
-      // Winter: dense fog at 0.035; spring: clear at 0.012
-      const fogDensity = THREE.MathUtils.lerp(0.032, 0.012, Math.min(1, p / 0.75));
-      scene.fog.density = fogDensity;
+    if (fogRef.current) {
+      fogRef.current.color.copy(sky);
+      fogRef.current.density = THREE.MathUtils.lerp(0.032, 0.012, Math.min(1, p / 0.75));
     }
 
-    // ── Lights ──
     if (ambientRef.current) {
-      // Winter: cool blue-white; spring: warm golden
-      const winterAmb = new THREE.Color(0x2a3d5f);
-      const springAmb = new THREE.Color(0xfff0e0);
-      ambientRef.current.color.lerpColors(winterAmb, springAmb, Math.min(1, p / 0.8));
-      ambientRef.current.intensity = THREE.MathUtils.lerp(0.6, 0.85, Math.min(1, p / 0.8));
+      ambientRef.current.color.lerpColors(WINTER_AMB, SPRING_AMB, Math.min(1, p / 0.8));
+      ambientRef.current.intensity = THREE.MathUtils.lerp(0.25, 0.85, Math.min(1, p / 0.8));
     }
 
     if (dirRef.current) {
-      // Main sun: cold angle in winter, higher warmer in spring
-      const winterSun = new THREE.Color(0x8ab4d4);
-      const springSun = new THREE.Color(0xffe8b0);
-      dirRef.current.color.lerpColors(winterSun, springSun, Math.min(1, p / 0.75));
-      dirRef.current.intensity = THREE.MathUtils.lerp(0.4, 1.1, Math.min(1, p / 0.75));
-
-      // Sun elevation
-      const elevation = THREE.MathUtils.lerp(0.3, 1.0, Math.min(1, p / 0.8));
-      dirRef.current.position.set(2.0, elevation * 5, 3.0);
+      dirRef.current.color.lerpColors(WINTER_SUN, SPRING_SUN, Math.min(1, p / 0.75));
+      dirRef.current.intensity = THREE.MathUtils.lerp(1.15, 1.10, Math.min(1, p / 0.75));
+      const elevation = THREE.MathUtils.lerp(0.45, 1.0, Math.min(1, p / 0.8));
+      dirRef.current.position.set(2.5, elevation * 5, 3.5);
     }
 
     if (fillRef.current) {
-      // Fill light from opposite side — cold sky bounce
-      fillRef.current.intensity = THREE.MathUtils.lerp(0.2, 0.5, Math.min(1, p / 0.8));
+      fillRef.current.intensity = THREE.MathUtils.lerp(0.18, 0.5, Math.min(1, p / 0.8));
     }
 
     if (rimRef.current) {
-      // Rim / back light — spring brings warm rim
-      rimRef.current.intensity = Math.min(1, p / 0.7) * 0.4;
+      rimRef.current.color.lerpColors(WINTER_RIM, SPRING_RIM, Math.min(1, p / 0.75));
+      rimRef.current.intensity = THREE.MathUtils.lerp(0.55, 0.40, Math.min(1, p / 0.75));
     }
   });
 
-  // Set up scene fog once
-  useMemo(() => {
-    scene.fog = new THREE.FogExp2('#08101f', 0.032);
-  }, [scene]);
-
   return (
     <>
-      {/* Ambient */}
-      <ambientLight ref={ambientRef} color="#2a3d5f" intensity={0.6} />
+      <color attach="background" ref={bgColorRef} args={INITIAL_BG_ARGS} />
+      <fogExp2 attach="fog" ref={fogRef} args={INITIAL_FOG_ARGS} />
 
-      {/* Sun / key light */}
+      <ambientLight ref={ambientRef} color="#1d2e4f" intensity={0.25} />
+
       <directionalLight
         ref={dirRef}
-        color="#8ab4d4"
-        intensity={0.4}
-        position={[2, 1.5, 3]}
+        color="#dcf0ff"
+        intensity={1.15}
+        position={[2.5, 2.25, 3.5]}
         castShadow={false}
       />
 
-      {/* Fill — cold sky bounce */}
       <directionalLight
         ref={fillRef}
         color="#b8d4f0"
-        intensity={0.2}
+        intensity={0.18}
         position={[-3, 2, -2]}
       />
 
-      {/* Rim — spring warmth */}
       <directionalLight
         ref={rimRef}
-        color="#ffe0a0"
-        intensity={0}
-        position={[0, -1, -4]}
+        color="#7cc8ff"
+        intensity={0.55}
+        position={[0, 1.5, -5]}
       />
     </>
   );
-}
+});
+
+const MemoSnowParticles = memo(SnowParticles);
+const MemoCherryBlossomParticles = memo(CherryBlossomParticles);
 
 // ─────────────────────────────────────────────────────────────
 //  Scene
 // ─────────────────────────────────────────────────────────────
 export default function Scene() {
+  const [dpr, setDpr] = useState<[number, number]>([1, 2]);
+  const pauseCanvas = useStoryStore(s => s.isWishModalOpen && !s.isWishDawnSky);
+
   return (
     <div className="fixed inset-0 w-full h-full pointer-events-none z-0">
       <Canvas
+        frameloop={pauseCanvas ? 'never' : 'always'}
         camera={{ position: [0, 0, 10], fov: 55, near: 0.1, far: 80 }}
         gl={{
           antialias: true,
           alpha: false,
           powerPreference: 'high-performance',
-          // Physically correct mode for better light response
           toneMapping: THREE.ACESFilmicToneMapping,
         }}
-        dpr={[1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio : 2, 2)]}
+        dpr={dpr}
       >
+        <PerformanceMonitor
+          flipflops={3}
+          onDecline={() => setDpr([1, 1])}
+          onIncline={() => setDpr([1, 2])}
+        />
         <EnvironmentManager />
-        <SnowParticles count={1400} />
-        <CherryBlossomParticles />
+        <ProceduralEnvironment />
+        <Suspense fallback={null}>
+          <MemoSnowParticles />
+        </Suspense>
+        <Suspense fallback={null}>
+          <MemoCherryBlossomParticles />
+        </Suspense>
       </Canvas>
     </div>
   );

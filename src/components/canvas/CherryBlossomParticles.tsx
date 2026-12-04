@@ -1,14 +1,16 @@
 'use client';
 import { useRef, useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { useGLTF, Environment } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStoryStore } from '@/store/useStoryStore';
 import { BufferGeometryUtils } from 'three/examples/jsm/Addons.js';
 
-useGLTF.preload('/petal-optimized.glb');
-useGLTF.preload('/petal2-optimized.glb');
-useGLTF.preload('/flower-optimized.glb');
+const DRACO_PATH = '/draco/';
+
+useGLTF.preload('/petal-optimized.glb', DRACO_PATH);
+useGLTF.preload('/petal2-optimized.glb', DRACO_PATH);
+useGLTF.preload('/flower-optimized.glb', DRACO_PATH);
 
 const COUNT_A = 700;
 const COUNT_B = 700;
@@ -22,14 +24,15 @@ const BASE_SCALE_C = 0.65;
 const RANGE_A_END = COUNT_A;
 const RANGE_B_END = COUNT_A + COUNT_B;
 
-// Z fade band — no hard wall, smoothly scale to 0 before hitting the camera lens
+// Z fade band — smoothly scale to 0 before hitting the camera lens
 const Z_FADE_START = 6.0;
 const Z_FADE_END = 9.0;
 
-const SPAWN_WIDTH = 46;
+const SPAWN_WIDTH = 68;
+const HALF_SPAWN_WIDTH = SPAWN_WIDTH * 0.5;
 const SPAWN_DEPTH = 30;
 const SPAWN_TOP = 20;
-const KILL_Y = -18; // Dropped from -9 to account for deep-Z frustum visibility
+const KILL_Y = -18;
 const TWO_PI = Math.PI * 2;
 
 const FIELDS = 22;
@@ -41,34 +44,46 @@ const PX = 0, PY = 1, PZ = 2, RX = 3, RY = 4, RZ = 5, DEPTH = 6,
   SPIRF = 15, SPIRR = 16, SPIRP = 17,
   WOBF = 18, WOBP = 19, TRBF = 20, TRBP = 21;
 
-function spawn(base: number, y?: number): void {
-  const depth = Math.random();
-  const s = base;
-  state[s + PX] = (Math.random() - 0.5) * SPAWN_WIDTH;
-  state[s + PY] = y !== undefined ? y : KILL_Y + Math.random() * (SPAWN_TOP - KILL_Y);
-  state[s + PZ] = -22 + depth * SPAWN_DEPTH;
-  state[s + RX] = Math.random() * TWO_PI;
-  state[s + RY] = Math.random() * TWO_PI;
-  state[s + RZ] = Math.random() * TWO_PI;
-  state[s + DEPTH] = depth;
-  state[s + FALLF] = 0.28 + depth * 0.58 + Math.random() * 0.28;
-  state[s + DRIFTFX] = 0.10 + Math.random() * 0.24;
-  state[s + DRIFTFZ] = 0.08 + Math.random() * 0.18;
-  state[s + DRIFTPX] = Math.random() * TWO_PI;
-  state[s + DRIFTPZ] = Math.random() * TWO_PI;
-  state[s + FLUTF] = 0.80 + Math.random() * 2.40;
-  state[s + FLUTA] = 0.16 + Math.random() * 0.38;
-  state[s + FLUTP] = Math.random() * TWO_PI;
-  state[s + SPIRF] = 0.12 + Math.random() * 0.30;
-  state[s + SPIRR] = 0.20 + Math.random() * 0.72;
-  state[s + SPIRP] = Math.random() * TWO_PI;
-  state[s + WOBF] = 1.10 + Math.random() * 3.0;
-  state[s + WOBP] = Math.random() * TWO_PI;
-  state[s + TRBF] = 0.90 + Math.random() * 2.6;
-  state[s + TRBP] = Math.random() * TWO_PI;
+function createPrng(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let x = Math.imul(t ^ (t >>> 15), 1 | t);
+    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-for (let i = 0; i < COUNT; i++) spawn(i * FIELDS);
+const initRand = createPrng(9817234);
+
+function spawn(base: number, rand: () => number, y?: number): void {
+  const depth = rand();
+  const s = base;
+  state[s + PX] = (rand() - 0.5) * SPAWN_WIDTH;
+  state[s + PY] = y !== undefined ? y : KILL_Y + rand() * (SPAWN_TOP - KILL_Y);
+  state[s + PZ] = -22 + depth * SPAWN_DEPTH;
+  state[s + RX] = rand() * TWO_PI;
+  state[s + RY] = rand() * TWO_PI;
+  state[s + RZ] = rand() * TWO_PI;
+  state[s + DEPTH] = depth;
+  state[s + FALLF] = 0.28 + depth * 0.58 + rand() * 0.28;
+  state[s + DRIFTFX] = 0.10 + rand() * 0.24;
+  state[s + DRIFTFZ] = 0.08 + rand() * 0.18;
+  state[s + DRIFTPX] = rand() * TWO_PI;
+  state[s + DRIFTPZ] = rand() * TWO_PI;
+  state[s + FLUTF] = 0.80 + rand() * 2.40;
+  state[s + FLUTA] = 0.16 + rand() * 0.38;
+  state[s + FLUTP] = rand() * TWO_PI;
+  state[s + SPIRF] = 0.12 + rand() * 0.30;
+  state[s + SPIRR] = 0.20 + rand() * 0.72;
+  state[s + SPIRP] = rand() * TWO_PI;
+  state[s + WOBF] = 1.10 + rand() * 3.0;
+  state[s + WOBP] = rand() * TWO_PI;
+  state[s + TRBF] = 0.90 + rand() * 2.6;
+  state[s + TRBP] = rand() * TWO_PI;
+}
+
+for (let i = 0; i < COUNT; i++) spawn(i * FIELDS, initRand);
 
 const instanceScale = new Float32Array(COUNT);
 for (let i = 0; i < COUNT; i++) {
@@ -88,7 +103,6 @@ const _scale = new THREE.Vector3();
 const smoothstep = (x: number) => x * x * (3 - 2 * x);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-// Gentle spring breeze math 
 let _wx = 0, _wz = 0;
 function updateWind(t: number): void {
   _wx = 0.22
@@ -99,10 +113,9 @@ function updateWind(t: number): void {
     + 0.03 * Math.sin(t * 3.10 + 0.88);
 }
 
-// Organic plant-tissue material — fully matte, no glass/transmission rendering
-function extractGeoMat(scene: THREE.Group): {
+function extractGeometryAndMap(scene: THREE.Group): {
   geometry: THREE.BufferGeometry | null;
-  material: THREE.MeshStandardMaterial | null;
+  sourceMap: THREE.Texture | null;
 } {
   const geometries: THREE.BufferGeometry[] = [];
   let sourceMap: THREE.Texture | null = null;
@@ -130,22 +143,11 @@ function extractGeoMat(scene: THREE.Group): {
     ? BufferGeometryUtils.mergeGeometries(geometries, false)
     : null;
 
-  if (!mergedGeo) return { geometry: null, material: null };
+  for (const g of geometries) {
+    g.dispose();
+  }
 
-  const material = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(0xf9c8d8),
-    map: sourceMap,
-    roughness: 0.85,  // Velvety organic finish
-    metalness: 0.0,
-    emissive: new THREE.Color(0xe07a9c), // Fake subsurface scattering
-    emissiveIntensity: 0.15,
-    transparent: true,
-    opacity: 0.0,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
-
-  return { geometry: mergedGeo, material };
+  return { geometry: mergedGeo, sourceMap };
 }
 
 export default function CherryBlossomParticles() {
@@ -153,13 +155,26 @@ export default function CherryBlossomParticles() {
   const meshRefB = useRef<THREE.InstancedMesh>(null);
   const meshRefC = useRef<THREE.InstancedMesh>(null);
 
-  const { scene: sceneA } = useGLTF('/petal-optimized.glb');
-  const { scene: sceneB } = useGLTF('/petal2-optimized.glb');
-  const { scene: sceneC } = useGLTF('/flower-optimized.glb');
+  const matRefA = useRef<THREE.MeshStandardMaterial>(null);
+  const matRefB = useRef<THREE.MeshStandardMaterial>(null);
+  const matRefC = useRef<THREE.MeshStandardMaterial>(null);
 
-  const { geometry: geoA, material: matA } = useMemo(() => extractGeoMat(sceneA), [sceneA]);
-  const { geometry: geoB, material: matB } = useMemo(() => extractGeoMat(sceneB), [sceneB]);
-  const { geometry: geoC, material: matC } = useMemo(() => extractGeoMat(sceneC), [sceneC]);
+  const { scene: sceneA } = useGLTF('/petal-optimized.glb', DRACO_PATH);
+  const { scene: sceneB } = useGLTF('/petal2-optimized.glb', DRACO_PATH);
+  const { scene: sceneC } = useGLTF('/flower-optimized.glb', DRACO_PATH);
+
+  const { geoA, geoB, geoC, sharedMap } = useMemo(() => {
+    const a = extractGeometryAndMap(sceneA);
+    const b = extractGeometryAndMap(sceneB);
+    const c = extractGeometryAndMap(sceneC);
+    const dedupedMap = a.sourceMap ?? b.sourceMap ?? c.sourceMap;
+    return {
+      geoA: a.geometry,
+      geoB: b.geometry,
+      geoC: c.geometry,
+      sharedMap: dedupedMap,
+    };
+  }, [sceneA, sceneB, sceneC]);
 
   useEffect(() => {
     if (meshRefA.current) meshRefA.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -167,36 +182,93 @@ export default function CherryBlossomParticles() {
     if (meshRefC.current) meshRefC.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }, [geoA, geoB, geoC]);
 
+  useEffect(() => {
+    return () => {
+      geoA?.dispose();
+      geoB?.dispose();
+      geoC?.dispose();
+    };
+  }, [geoA, geoB, geoC]);
+
   const elapsedRef = useRef(0);
+  const warmedRef = useRef(false);
+  const smoothProgRef = useRef<number | null>(null);
 
   useFrame((_, delta) => {
+    const storeState = useStoryStore.getState();
+    if (storeState.isWishModalOpen && !storeState.isWishDawnSky) return;
+
     const mA = meshRefA.current;
     const mB = meshRefB.current;
     const mC = meshRefC.current;
-    if (!mA || !mB || !mC) return;
+    const matA = matRefA.current;
+    const matB = matRefB.current;
+    const matC = matRefC.current;
+    if (!mA || !mB || !mC || !matA || !matB || !matC) return;
 
     const dt = Math.min(delta, 0.05);
-    elapsedRef.current += dt;
-    const t = elapsedRef.current;
-    const prog = useStoryStore.getState().scrollProgress;
+    const raw = storeState.scrollProgress;
+    if (smoothProgRef.current === null) {
+      smoothProgRef.current = raw;
+    } else {
+      const alpha = 1 - Math.exp(-dt / 0.18);
+      smoothProgRef.current += (raw - smoothProgRef.current) * alpha;
+    }
+    const prog = smoothProgRef.current;
 
     const intensityT = clamp01((prog - 0.40) / 0.15);
     const intensity = smoothstep(intensityT);
     const targetOp = intensity * 0.90;
 
-    // Fade in, then lock into solid depth writing to prevent X-ray bleed
-    const DEPTH_WRITE_THRESHOLD = 0.15;
-    ([matA, matB, matC] as THREE.MeshStandardMaterial[]).forEach((m) => {
-      if (!m) return;
-      const prev = m.opacity;
-      m.opacity = prev + (targetOp - prev) * Math.min(1, dt * 2.8);
-      const shouldWriteDepth = m.opacity >= DEPTH_WRITE_THRESHOLD;
-      if (m.depthWrite !== shouldWriteDepth) {
-        m.depthWrite = shouldWriteDepth;
-        m.needsUpdate = true;
-      }
-    });
+    // Warm up shaders on frame 1 with non-singular offscreen matrices before culling in Winter
+    if (!warmedRef.current && prog < 0.38) {
+      warmedRef.current = true;
+      _pos.set(0, 0, 100);
+      _quat.identity();
+      _scale.setScalar(0.0001);
+      _dummy.matrix.compose(_pos, _quat, _scale);
+      for (let i = 0; i < COUNT_A; i++) mA.setMatrixAt(i, _dummy.matrix);
+      for (let i = 0; i < COUNT_B; i++) mB.setMatrixAt(i, _dummy.matrix);
+      for (let i = 0; i < COUNT_C; i++) mC.setMatrixAt(i, _dummy.matrix);
+      mA.instanceMatrix.needsUpdate = true;
+      mB.instanceMatrix.needsUpdate = true;
+      mC.instanceMatrix.needsUpdate = true;
+      mA.visible = true;
+      mB.visible = true;
+      mC.visible = true;
+      return;
+    }
+    warmedRef.current = true;
 
+    const mats = [matA, matB, matC];
+    const DEPTH_WRITE_THRESHOLD = 0.15;
+    let maxOp = 0;
+    for (let k = 0; k < mats.length; k++) {
+      const m = mats[k];
+      const prev = m.opacity;
+      const next = prev + (targetOp - prev) * Math.min(1, dt * 2.8);
+      m.opacity = next;
+      if (next > maxOp) maxOp = next;
+      m.depthWrite = next >= DEPTH_WRITE_THRESHOLD;
+    }
+
+    // Strict off-season GPU & CPU cull during Winter (reclaims ~1.59M triangles/frame)
+    if (prog < 0.38 && maxOp <= 0.002) {
+      matA.opacity = 0;
+      matB.opacity = 0;
+      matC.opacity = 0;
+      mA.visible = false;
+      mB.visible = false;
+      mC.visible = false;
+      return;
+    }
+
+    mA.visible = true;
+    mB.visible = true;
+    mC.visible = true;
+
+    elapsedRef.current += dt;
+    const t = elapsedRef.current;
     updateWind(t);
 
     for (let i = 0; i < COUNT; i++) {
@@ -225,15 +297,18 @@ export default function CherryBlossomParticles() {
         * Math.cos(t * state[s + TRBF] * 1.38 + state[s + TRBP] + 1.07);
       state[s + PX] += turbX * 0.10 * dt * intensity;
 
+      // Wrap X across horizontal spawn band so persistent spring breeze never drains viewport edges
+      if (state[s + PX] > HALF_SPAWN_WIDTH) state[s + PX] -= SPAWN_WIDTH;
+      else if (state[s + PX] < -HALF_SPAWN_WIDTH) state[s + PX] += SPAWN_WIDTH;
+
       state[s + RZ] = Math.sin(t * state[s + FLUTF] + state[s + FLUTP]) * state[s + FLUTA];
       state[s + RX] += (0.32 + state[s + DEPTH] * 0.28 + Math.sin(t * state[s + WOBF] + state[s + WOBP]) * 0.14) * dt;
       state[s + RY] += (0.18 + _wx * 0.055) * dt;
 
       if (state[s + PY] < KILL_Y) {
-        spawn(s, SPAWN_TOP + Math.random() * 5);
+        spawn(s, Math.random, SPAWN_TOP + Math.random() * 5);
       }
 
-      // Smooth scale-to-zero from Z=6 → Z=9
       const pz = state[s + PZ];
       let proxScale = instanceScale[i];
       if (pz > Z_FADE_START) {
@@ -261,14 +336,55 @@ export default function CherryBlossomParticles() {
     mC.instanceMatrix.needsUpdate = true;
   });
 
-  if (!geoA || !matA || !geoB || !matB || !geoC || !matC) return null;
+  if (!geoA || !geoB || !geoC) return null;
 
   return (
     <>
-      <Environment preset="city" background={false} environmentIntensity={0.6} />
-      <instancedMesh ref={meshRefA} args={[geoA, matA, COUNT_A]} frustumCulled={false} castShadow={false} receiveShadow={false} />
-      <instancedMesh ref={meshRefB} args={[geoB, matB, COUNT_B]} frustumCulled={false} castShadow={false} receiveShadow={false} />
-      <instancedMesh ref={meshRefC} args={[geoC, matC, COUNT_C]} frustumCulled={false} castShadow={false} receiveShadow={false} />
+      <instancedMesh ref={meshRefA} args={[geoA, undefined, COUNT_A]} frustumCulled={false} castShadow={false} receiveShadow={false}>
+        <meshStandardMaterial
+          ref={matRefA}
+          color="#f9c8d8"
+          map={sharedMap}
+          roughness={0.85}
+          metalness={0.0}
+          emissive="#e07a9c"
+          emissiveIntensity={0.15}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
+      <instancedMesh ref={meshRefB} args={[geoB, undefined, COUNT_B]} frustumCulled={false} castShadow={false} receiveShadow={false}>
+        <meshStandardMaterial
+          ref={matRefB}
+          color="#f9c8d8"
+          map={sharedMap}
+          roughness={0.85}
+          metalness={0.0}
+          emissive="#e07a9c"
+          emissiveIntensity={0.15}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
+      <instancedMesh ref={meshRefC} args={[geoC, undefined, COUNT_C]} frustumCulled={false} castShadow={false} receiveShadow={false}>
+        <meshStandardMaterial
+          ref={matRefC}
+          color="#f9c8d8"
+          map={sharedMap}
+          roughness={0.85}
+          metalness={0.0}
+          emissive="#e07a9c"
+          emissiveIntensity={0.15}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+        />
+      </instancedMesh>
     </>
   );
 }

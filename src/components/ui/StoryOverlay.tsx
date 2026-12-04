@@ -1,9 +1,8 @@
 'use client';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { SplitText } from 'gsap/SplitText';
 import { useGSAP } from '@gsap/react';
-import { useRef, useEffect } from 'react';
+import { useRef } from 'react';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -20,47 +19,63 @@ const PHRASES = [
   "Because no winter lasts forever, and my favorite season will always be wherever you are."
 ];
 
-// Phrases 5+ appear over a light spring background
+// Phrases 5+ appear over a light pastel-pink spring sky
 const IS_DARK_BG = [false, false, false, false, false, true, true];
 
-// Seconds each phrase holds at full opacity (in scrub-time units)
-const HOLD_UNITS = 0.8;
-// Transition units (blur-in / blur-out)
-const TRANS_UNITS = 0.8;
-// Total units per phrase
+const INTRO_LEAD = 0.45;
+const HOLD_UNITS = 0.85;
+const TRANS_UNITS = 0.75;
 const PHRASE_UNITS = HOLD_UNITS + TRANS_UNITS * 2;
-// Overlap with next phrase
-const OVERLAP = 0.3;
+const OVERLAP = 0.25;
+const STEP_UNITS = PHRASE_UNITS - OVERLAP;
 
 export default function StoryOverlay() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
   const textRefs = useRef<(HTMLParagraphElement | null)[]>([]);
+  const vignetteRef = useRef<HTMLDivElement>(null);
 
   useGSAP(() => {
-    // ── Master timeline, scrubbed by scroll ──
+    ScrollTrigger.config({ ignoreMobileResize: true });
+
     const tl = gsap.timeline({
       scrollTrigger: {
         trigger: containerRef.current,
         start: 'top top',
         end: 'bottom bottom',
-        scrub: 1.2,          // slight lag = Apple-smooth feel
-        // Prevent sudden jumps
-        anticipatePin: 1,
+        scrub: 1.2,
       },
     });
 
-    PHRASES.forEach((_, i) => {
-      const start = i * (PHRASE_UNITS - OVERLAP);
-
-      // ── Blur + fade + lift IN ──
+    // Intro landing title + scroll cue visible at scrollProgress = 0, fading out on first scroll
+    if (introRef.current) {
       tl.fromTo(
-        textRefs.current[i],
+        introRef.current,
+        { opacity: 1, y: 0, filter: 'blur(0px)' },
+        {
+          opacity: 0,
+          y: -24,
+          filter: 'blur(10px)',
+          duration: 0.55,
+          ease: 'power2.in',
+        },
+        0,
+      );
+    }
+
+    PHRASES.forEach((_, i) => {
+      const start = INTRO_LEAD + i * STEP_UNITS;
+      const el = textRefs.current[i];
+      if (!el) return;
+
+      // Blur + fade + lift IN
+      tl.fromTo(
+        el,
         {
           opacity: 0,
           y: 28,
           filter: 'blur(18px)',
           scale: 0.97,
-          willChange: 'transform, opacity, filter',
         },
         {
           opacity: 1,
@@ -73,12 +88,12 @@ export default function StoryOverlay() {
         start,
       );
 
-      // ── Hold (invisible tween — just advances timeline) ──
-      tl.to(textRefs.current[i], { duration: HOLD_UNITS }, `<+=${TRANS_UNITS}`);
+      // Hold at full opacity
+      tl.to(el, { duration: HOLD_UNITS }, `<+=${TRANS_UNITS}`);
 
-      // ── Blur + fade + push OUT ──
+      // Blur + fade + push OUT
       tl.to(
-        textRefs.current[i],
+        el,
         {
           opacity: 0,
           y: -22,
@@ -91,34 +106,74 @@ export default function StoryOverlay() {
       );
     });
 
-    return () => {
-      ScrollTrigger.getAll().forEach(st => st.kill());
-    };
+    // Fade out dark vignette cleanly ahead of light-background Spring phrases (5 & 6)
+    if (vignetteRef.current) {
+      tl.to(
+        vignetteRef.current,
+        {
+          opacity: 0,
+          duration: 1.0,
+          ease: 'power2.out',
+        },
+        INTRO_LEAD + 5 * STEP_UNITS - 0.65,
+      );
+    }
   }, { scope: containerRef });
-
-  // ── Height: enough scroll room for all phrases ──
-  const scrollHeight = `${PHRASES.length * (PHRASE_UNITS - OVERLAP) * 100 + 100}vh`;
 
   return (
     <div
       ref={containerRef}
       className="relative w-full z-10 pointer-events-none"
-      style={{ height: scrollHeight }}
+      style={{ height: '1500vh' }}
     >
       {/* Sticky viewport */}
-      <div className="sticky top-0 h-screen w-full flex items-center justify-center overflow-hidden">
-        {/* Vignette — fades out for the bright spring scenes (phrases 5 & 6) */}
+      <div className="sticky top-0 h-[100dvh] w-full flex items-center justify-center overflow-hidden">
+        {/* Vignette — fades out via GSAP for the bright spring scenes (phrases 5 & 6) */}
         <div
-          className="absolute inset-0 pointer-events-none transition-opacity duration-1000"
+          ref={vignetteRef}
+          className="absolute inset-0 pointer-events-none"
           style={{
             background: 'radial-gradient(ellipse 70% 60% at 50% 50%, transparent 40%, rgba(0,0,0,0.22) 100%)',
-            // IS_DARK_BG tells us if the text is dark (which means the background is bright pink)
-            // We want to hide the black vignette when the background is bright.
-            opacity: textRefs.current.some((ref, i) =>
-              ref && Number(ref.style.opacity) > 0.1 && IS_DARK_BG[i]
-            ) ? 0 : 1
+            opacity: 1,
           }}
         />
+
+        {/* Subtle landing title + scroll cue visible immediately on load */}
+        <div
+          ref={introRef}
+          className="absolute inset-x-0 flex flex-col items-center justify-center px-6 text-center pointer-events-none"
+        >
+          <p className="font-playfair tracking-[0.28em] uppercase text-xs md:text-sm text-sky-100/70 mb-3">
+            A Digital Love Letter
+          </p>
+          <h1
+            className="font-playfair italic text-[clamp(2.2rem,6vw,4.5rem)] text-slate-50 tracking-wide leading-tight"
+            style={{ textShadow: '0 4px 28px rgba(12, 24, 52, 0.75)' }}
+          >
+            Spring Days
+          </h1>
+          <div className="mt-8 flex flex-col items-center gap-2 text-sky-100/75">
+            <span className="font-playfair italic text-xs md:text-sm tracking-[0.18em]">
+              Scroll gently to begin
+            </span>
+            <svg
+              width="16"
+              height="22"
+              viewBox="0 0 16 22"
+              fill="none"
+              className="animate-bounce opacity-75"
+              aria-hidden="true"
+            >
+              <path
+                d="M8 3V17M3 12L8 17L13 12"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+        </div>
 
         {PHRASES.map((phrase, idx) => {
           const dark = IS_DARK_BG[idx];
@@ -135,15 +190,11 @@ export default function StoryOverlay() {
                 'max-w-195',
                 'px-6',
                 'opacity-0',
-                // Responsive sizing
                 'text-[clamp(1.25rem,3.5vw,3rem)]',
-                // Text colour
                 dark
                   ? 'text-slate-800 drop-shadow-[0_1px_12px_rgba(255,255,255,0.75)]'
                   : 'text-slate-50  drop-shadow-[0_2px_20px_rgba(0,0,0,0.65)]',
               ].join(' ')}
-              // Promote to GPU layer from the start
-              style={{ willChange: 'transform, opacity, filter' }}
             >
               {phrase}
             </p>

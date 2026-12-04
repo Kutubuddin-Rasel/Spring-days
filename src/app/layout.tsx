@@ -26,7 +26,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${playfair.variable}`}>
-      <body className={`w-screen bg-slate-950 text-slate-100 font-sans`}>
+      <body className="w-full overflow-x-clip bg-slate-950 text-slate-100 font-sans">
         {children}
       </body>
     </html>

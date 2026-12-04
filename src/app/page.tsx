@@ -18,6 +18,8 @@ export default function Home() {
   const mainRef = useRef<HTMLElement>(null);
 
   useGSAP(() => {
+    ScrollTrigger.config({ ignoreMobileResize: true });
+
     ScrollTrigger.create({
       trigger: mainRef.current,
       start: 'top top',
@@ -36,8 +38,8 @@ export default function Home() {
       <EasterEggs />
       <PromisePlanting />
       <GenieWish />
-      {/* Extra space at the end for the climax features to breathe */}
-      <div className="h-screen w-full" />
+      {/* Balanced climax scroll buffer so PromisePlanting settles seamlessly right after Phrase 6 */}
+      <div className="h-[35vh] w-full" />
     </main>
   );
 }
