@@ -356,6 +356,7 @@ interface SeedOrbProps {
 
 function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) {
   const [bursting, setBursting] = useState(false);
+  const [burstPalette, setBurstPalette] = useState<PromisePalette>(palette);
   const { ref, transform, onMove, onLeave, onEnter } = use3DTilt(20);
   const reduced = useReducedMotion();
   const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -376,11 +377,14 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
   const handleClick = useCallback(() => {
     if (disabled || isHeroAnimating || clickLockRef.current) return;
     clickLockRef.current = true;
+    setBurstPalette(palette);
     setBursting(true);
     onPlant();
     if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
     burstTimerRef.current = setTimeout(() => setBursting(false), 1300);
-  }, [disabled, isHeroAnimating, onPlant]);
+  }, [disabled, isHeroAnimating, onPlant, palette]);
+
+  const activeRingColor = bursting ? burstPalette.particle : palette.particle;
 
   return (
     <motion.div
@@ -395,7 +399,7 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
       style={{ pointerEvents: isHeroAnimating ? 'none' : 'auto' }}
     >
       <motion.p
-        className="font-playfair tracking-[0.18em] text-[11px] md:text-xs uppercase text-slate-700/85 text-center whitespace-nowrap"
+        className="font-playfair tracking-[0.12em] sm:tracking-[0.18em] text-[10px] sm:text-xs uppercase text-slate-700/85 text-center max-w-[148px] sm:max-w-none whitespace-normal sm:whitespace-nowrap leading-snug"
         animate={{ opacity: isHeroAnimating ? 0 : 1, y: isHeroAnimating ? 8 : 0 }}
         transition={{ duration: 0.45, ease: APPLE_EASE }}
       >
@@ -432,13 +436,13 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
           transition={{ duration: 4.2, repeat: reduced ? 0 : Infinity, ease: 'easeInOut' }}
         />
 
-        {/* Burst rings (sibling overlay) */}
+        {/* Burst rings (sibling overlay, color locked to tapped seed) */}
         <AnimatePresence>
           {bursting && (
             <motion.div
               key="ring-1"
               className="absolute inset-0 rounded-full pointer-events-none"
-              style={{ border: `2px solid ${palette.particle}` }}
+              style={{ border: `2px solid ${activeRingColor}` }}
               initial={{ scale: 1, opacity: 0.9 }}
               animate={{ scale: 2.8, opacity: 0 }}
               exit={{ opacity: 0 }}
@@ -452,7 +456,7 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
             <motion.div
               key="ring-2"
               className="absolute inset-0 rounded-full pointer-events-none"
-              style={{ border: `1px solid ${palette.particle}`, opacity: 0.55 }}
+              style={{ border: `1px solid ${activeRingColor}`, opacity: 0.55 }}
               initial={{ scale: 1, opacity: 0.6 }}
               animate={{ scale: 3.6, opacity: 0 }}
               exit={{ opacity: 0 }}
@@ -461,7 +465,7 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
           )}
         </AnimatePresence>
 
-        <SeedBurst color={palette.particle} active={bursting} />
+        <SeedBurst color={activeRingColor} active={bursting} />
 
         {/* Outer semantic button owns breathing scale + tap feedback */}
         <motion.button
@@ -572,6 +576,7 @@ function SeedOrb({ palette, onPlant, isHeroAnimating, disabled }: SeedOrbProps) 
 // ─────────────────────────────────────────────────────────────
 function ClimaxReveal() {
   const words = 'Spring is finally here.'.split(' ');
+  const reduced = useReducedMotion();
 
   return (
     <motion.div
@@ -590,9 +595,9 @@ function ClimaxReveal() {
           background: 'radial-gradient(ellipse 65% 55% at 50% 50%, rgba(255,220,235,0.85) 0%, rgba(252,210,225,0.50) 45%, transparent 100%)',
           filter: 'blur(50px)',
         }}
-        initial={{ opacity: 0, scale: 0.85 }}
-        animate={{ opacity: [0, 1, 0.85], scale: [0.85, 1.08, 1.0] }}
-        transition={{ duration: 1.6, ease: APPLE_EASE, delay: 0.1 }}
+        initial={reduced ? { opacity: 0.85, scale: 1 } : { opacity: 0, scale: 0.85 }}
+        animate={reduced ? { opacity: 0.85, scale: 1 } : { opacity: [0, 1, 0.85], scale: [0.85, 1.08, 1.0] }}
+        transition={{ duration: reduced ? 0.2 : 1.6, ease: APPLE_EASE, delay: reduced ? 0 : 0.1 }}
       />
 
       <div
@@ -623,11 +628,11 @@ function ClimaxReveal() {
           {words.map((word, i) => (
             <motion.span
               key={i}
-              initial={{ opacity: 0, y: 36, filter: 'blur(14px)', scale: 0.92 }}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 36, filter: 'blur(14px)', scale: 0.92 }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)', scale: 1 }}
               transition={{
-                duration: 1.0,
-                delay: 0.25 + i * 0.16,
+                duration: reduced ? 0.25 : 1.0,
+                delay: reduced ? 0 : 0.25 + i * 0.16,
                 ease: APPLE_EASE,
               }}
               className="inline-block relative"
@@ -771,37 +776,16 @@ export default function PromisePlanting() {
         style={{ perspective: '1000px' }}
         aria-hidden={isWishModalOpen}
       >
-        {/* ── Promise Text Card (3D glass) ── */}
+        {/* ── Center Card Sequence (single AnimatePresence mode="wait" prevents exit/enter overlap) ── */}
         <AnimatePresence mode="wait">
-          {showPromiseCard && (
-            <motion.div
-              key={`promise-${shownPromiseIdx}`}
-              className="absolute inset-0 flex items-center justify-center"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, filter: 'blur(8px)', transition: { duration: 0.45 } }}
-            >
-              <PromiseCard
-                text={PROMISES[shownPromiseIdx]}
-                palette={PALETTES[shownPromiseIdx]}
-                visible={!isHeroAnimating}
-                isReceding={isHeroAnimating}
-                activeIndex={shownPromiseIdx}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* ── Intro invitation state (plantedCount === 0, distinct from PROMISES[0]) ── */}
-        <AnimatePresence>
-          {plantedCount === 0 && !isComplete && (
+          {plantedCount === 0 && !isComplete ? (
             <motion.div
               key="intro"
               className="absolute inset-0 flex items-center justify-center pointer-events-none px-4"
               initial={{ opacity: 0, y: 20, filter: 'blur(10px)' }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
               exit={{ opacity: 0, y: -20, filter: 'blur(10px)' }}
-              transition={{ duration: 0.85, ease: APPLE_EASE }}
+              transition={{ duration: 0.65, ease: APPLE_EASE }}
             >
               <div
                 className="relative overflow-hidden text-center rounded-[28px] px-7 py-7 sm:px-10 sm:py-8 md:px-14 md:py-10 max-w-xl w-full"
@@ -837,25 +821,34 @@ export default function PromisePlanting() {
                 </p>
               </div>
             </motion.div>
-          )}
+          ) : showPromiseCard ? (
+            <motion.div
+              key={`promise-${shownPromiseIdx}`}
+              className="absolute inset-0 flex items-center justify-center"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, filter: 'blur(8px)', transition: { duration: 0.42 } }}
+            >
+              <PromiseCard
+                text={PROMISES[shownPromiseIdx]}
+                palette={PALETTES[shownPromiseIdx]}
+                visible={!isHeroAnimating}
+                isReceding={isHeroAnimating}
+                activeIndex={shownPromiseIdx}
+              />
+            </motion.div>
+          ) : climaxReady ? (
+            <motion.div
+              key="climax"
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              initial={{ opacity: 0, scale: 0.95, filter: 'blur(14px)' }}
+              animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+              transition={{ duration: 0.85, ease: APPLE_EASE }}
+            >
+              <ClimaxReveal />
+            </motion.div>
+          ) : null}
         </AnimatePresence>
-
-        {/* ── Climax Reveal ── */}
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <AnimatePresence>
-            {climaxReady && (
-              <motion.div
-                key="climax"
-                className="w-full flex justify-center"
-                initial={{ opacity: 0, scale: 0.95, filter: 'blur(14px)' }}
-                animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-                transition={{ duration: 0.85, ease: APPLE_EASE }}
-              >
-                <ClimaxReveal />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
 
         {/* ── Seed Orb Button ── */}
         <AnimatePresence>

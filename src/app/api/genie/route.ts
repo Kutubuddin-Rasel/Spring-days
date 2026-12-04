@@ -15,6 +15,71 @@ function sanitizeWish(input: unknown): string {
   return cleaned || 'a secret wish';
 }
 
+function extractResponses(raw: string): [string, string, string] | null {
+  const cleaned = raw.replace(/```(?:json)?/gi, '').trim();
+  const candidates = [cleaned];
+  const firstBracket = cleaned.indexOf('[');
+  const lastBracket = cleaned.lastIndexOf(']');
+  if (firstBracket !== -1 && lastBracket > firstBracket) {
+    candidates.push(cleaned.slice(firstBracket, lastBracket + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed: unknown = JSON.parse(candidate);
+      if (
+        Array.isArray(parsed) &&
+        parsed.length === 3 &&
+        parsed.every((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      ) {
+        return parsed.map(item => item.trim()) as [string, string, string];
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
+async function callGemini(
+  model: string,
+  apiKey: string,
+  prompt: string,
+  signal: AbortSignal,
+  includeThinkingBudget: boolean
+): Promise<Response> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    responseSchema: {
+      type: 'ARRAY',
+      minItems: 3,
+      maxItems: 3,
+      items: { type: 'STRING' },
+    },
+  };
+  if (includeThinkingBudget) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    signal,
+    body: JSON.stringify({
+      contents: [
+        {
+          parts: [{ text: prompt }],
+        },
+      ],
+      generationConfig,
+    }),
+  });
+}
+
 export async function POST(request: NextRequest) {
   let payload: unknown;
   try {
@@ -26,6 +91,7 @@ export async function POST(request: NextRequest) {
   if (
     typeof payload !== 'object' ||
     payload === null ||
+    Array.isArray(payload) ||
     !('wishes' in payload) ||
     !Array.isArray((payload as { wishes: unknown }).wishes)
   ) {
@@ -46,8 +112,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ responses: FALLBACK_RESPONSES });
   }
 
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-
   const prompt = `You are a thoughtful, warm presence granting three wishes. For each wish, craft ONE deeply personal sentence (10-15 words).
 
 CRITICAL INSTRUCTION: Match the tone and weight of each wish.
@@ -64,31 +128,12 @@ Return a JSON array of exactly 3 non-empty strings corresponding to Wish 1, Wish
   const timeoutId = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: prompt }],
-          },
-        ],
-        generationConfig: {
-          thinkingConfig: { thinkingBudget: 0 },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: 'ARRAY',
-            minItems: 3,
-            maxItems: 3,
-            items: { type: 'STRING' },
-          },
-        },
-      }),
-    });
+    let response = await callGemini('gemini-2.5-flash', apiKey, prompt, controller.signal, true);
+
+    // If auto-routing or upstream schema rejects legacy thinkingBudget on 400, retry cleanly without it
+    if (response.status === 400 && !controller.signal.aborted) {
+      response = await callGemini('gemini-3.5-flash-lite', apiKey, prompt, controller.signal, false);
+    }
 
     if (!response.ok) {
       console.error(`Genie API upstream returned status ${response.status}`);
@@ -101,19 +146,12 @@ Return a JSON array of exactly 3 non-empty strings corresponding to Wish 1, Wish
       return NextResponse.json({ responses: FALLBACK_RESPONSES });
     }
 
-    const cleaned = raw.replace(/```json|```/g, '').trim();
-    const parsed: unknown = JSON.parse(cleaned);
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length !== 3 ||
-      !parsed.every((item): item is string => typeof item === 'string' && item.trim().length > 0)
-    ) {
+    const extracted = extractResponses(raw);
+    if (!extracted) {
       return NextResponse.json({ responses: FALLBACK_RESPONSES });
     }
 
-    return NextResponse.json({
-      responses: parsed.map(item => item.trim()) as [string, string, string],
-    });
+    return NextResponse.json({ responses: extracted });
   } catch {
     return NextResponse.json({ responses: FALLBACK_RESPONSES });
   } finally {

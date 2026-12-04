@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useStoryStore } from '@/store/useStoryStore';
 
 export default function AudioToggle() {
   const isAudioPlaying = useStoryStore(s => s.isAudioPlaying);
   const toggleAudio = useStoryStore(s => s.toggleAudio);
   const setAudioPlaying = useStoryStore(s => s.setAudioPlaying);
+  const reduced = useReducedMotion();
   const isLightScene = useStoryStore(
     s => s.scrollProgress >= 0.68 && (!s.isWishModalOpen || s.isWishDawnSky)
   );
@@ -47,18 +48,18 @@ export default function AudioToggle() {
         {isAudioPlaying ? (
           <div className="flex gap-[3px] items-end h-4 relative z-10">
             <motion.div
-              animate={{ height: ['40%', '100%', '60%', '100%', '40%'] }}
-              transition={{ repeat: Infinity, duration: 1.2, ease: 'easeInOut' }}
+              animate={reduced ? { height: '65%' } : { height: ['40%', '100%', '60%', '100%', '40%'] }}
+              transition={reduced ? { duration: 0 } : { repeat: Infinity, duration: 1.2, ease: 'easeInOut' }}
               className="w-1 bg-current rounded-full"
             />
             <motion.div
-              animate={{ height: ['80%', '40%', '100%', '50%', '80%'] }}
-              transition={{ repeat: Infinity, duration: 1.0, ease: 'easeInOut' }}
+              animate={reduced ? { height: '100%' } : { height: ['80%', '40%', '100%', '50%', '80%'] }}
+              transition={reduced ? { duration: 0 } : { repeat: Infinity, duration: 1.0, ease: 'easeInOut' }}
               className="w-1 bg-current rounded-full"
             />
             <motion.div
-              animate={{ height: ['50%', '100%', '30%', '80%', '50%'] }}
-              transition={{ repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
+              animate={reduced ? { height: '55%' } : { height: ['50%', '100%', '30%', '80%', '50%'] }}
+              transition={reduced ? { duration: 0 } : { repeat: Infinity, duration: 1.4, ease: 'easeInOut' }}
               className="w-1 bg-current rounded-full"
             />
           </div>

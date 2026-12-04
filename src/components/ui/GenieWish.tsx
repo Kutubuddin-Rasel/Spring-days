@@ -53,14 +53,19 @@ function useViewportSize() {
 
   useEffect(() => {
     const update = () => {
+      const vv = window.visualViewport;
       setSize({
-        width: window.innerWidth,
-        height: window.innerHeight,
+        width: Math.round(vv ? vv.width : window.innerWidth),
+        height: Math.round(vv ? vv.height : window.innerHeight),
       });
     };
     update();
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+    };
   }, []);
 
   return size;
@@ -452,6 +457,7 @@ interface WishLetterProps {
   cardH: number;
   tuckedY: number;
   writingY: number;
+  preventZoomFont: boolean;
 }
 
 function WishLetter({
@@ -466,11 +472,19 @@ function WishLetter({
   cardH,
   tuckedY,
   writingY,
+  preventZoomFont,
 }: WishLetterProps) {
   const s = LETTER_STYLES[stepIndex];
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reduced = useReducedMotion();
   const [confirmPulse, setConfirmPulse] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    };
+  }, []);
 
   // Auto-focus ONLY after spring arrival completes so typing never fights animation
   useEffect(() => {
@@ -488,7 +502,8 @@ function WishLetter({
   const handleConfirmClick = () => {
     if (!canConfirm) return;
     setConfirmPulse(true);
-    setTimeout(() => setConfirmPulse(false), 300);
+    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
+    pulseTimerRef.current = setTimeout(() => setConfirmPulse(false), 300);
     onConfirm();
   };
 
@@ -610,7 +625,7 @@ function WishLetter({
             aria-label={`Write your ${s.label.toLowerCase()}`}
             className="w-full flex-1 resize-none outline-none bg-transparent font-playfair pl-5 pr-1 text-slate-800 placeholder:text-slate-500/60"
             style={{
-              fontSize: 14,
+              fontSize: preventZoomFont ? 16 : 14,
               lineHeight: '28px',
               caretColor: s.accent,
               backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, ${s.accentLight} 27px, ${s.accentLight} 28px)`,
@@ -680,6 +695,7 @@ interface EnvelopeRigProps {
   cardW: number;
   cardH: number;
   envOffsetY: number;
+  preventZoomFont: boolean;
   wishes: [string, string, string];
   sealed: [boolean, boolean, boolean];
   onSealBreak: () => void;
@@ -702,6 +718,7 @@ function EnvelopeRig({
   cardW,
   cardH,
   envOffsetY,
+  preventZoomFont,
   wishes,
   sealed,
   onSealBreak,
@@ -849,7 +866,7 @@ function EnvelopeRig({
           />
         </div>
 
-        {/* ── LAYER 3: Pocket Well (clips left/right/bottom inside envelope; extends upward cleanly) ── */}
+        {/* ── LAYER 3: Pocket Well (clips strictly below envelope bottom stitch; leaves top/side glow unclipped) ── */}
         <div
           className="absolute pointer-events-none"
           style={{
@@ -857,7 +874,8 @@ function EnvelopeRig({
             right: 4,
             bottom: 10,
             top: wellTop,
-            overflow: letterStage === 'writing' ? 'visible' : 'hidden',
+            overflow: 'visible',
+            clipPath: 'inset(-1200px -100px 0px -100px)',
             zIndex: showLetter && letterStage === 'writing' ? 10 : 2,
             display: 'flex',
             alignItems: 'flex-end',
@@ -866,6 +884,7 @@ function EnvelopeRig({
         >
           {showLetter && (
             <WishLetter
+              key={activeStep}
               stepIndex={activeStep}
               stage={letterStage}
               value={wishes[activeStep]}
@@ -877,6 +896,7 @@ function EnvelopeRig({
               cardH={cardH}
               tuckedY={tuckedY}
               writingY={writingY}
+              preventZoomFont={preventZoomFont}
             />
           )}
         </div>
@@ -997,6 +1017,7 @@ function EnvelopeRig({
 //  Response Shimmer
 // ─────────────────────────────────────────────────────────────
 function ResponseShimmer({ accent, accentLight, border }: { accent: string; accentLight: string; border: string }) {
+  const reduced = useReducedMotion();
   return (
     <motion.div
       className="rounded-xl px-4 py-4"
@@ -1011,8 +1032,8 @@ function ResponseShimmer({ accent, accentLight, border }: { accent: string; acce
       <div className="flex items-center gap-3">
         <motion.span
           style={{ fontSize: 13, color: accent }}
-          animate={{ rotate: [0, 360] }}
-          transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }}
+          animate={reduced ? { rotate: 0 } : { rotate: [0, 360] }}
+          transition={reduced ? { duration: 0 } : { duration: 2.2, repeat: Infinity, ease: 'linear' }}
         >
           ✦
         </motion.span>
@@ -1020,14 +1041,14 @@ function ResponseShimmer({ accent, accentLight, border }: { accent: string; acce
           <motion.div
             className="rounded-full h-2.5"
             style={{ background: accentLight, width: '78%' }}
-            animate={{ opacity: [0.4, 0.9, 0.4] }}
-            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+            animate={reduced ? { opacity: 0.65 } : { opacity: [0.4, 0.9, 0.4] }}
+            transition={reduced ? { duration: 0 } : { duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
           />
           <motion.div
             className="rounded-full h-2.5"
             style={{ background: accentLight, width: '55%' }}
-            animate={{ opacity: [0.3, 0.7, 0.3] }}
-            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut', delay: 0.2 }}
+            animate={reduced ? { opacity: 0.5 } : { opacity: [0.3, 0.7, 0.3] }}
+            transition={reduced ? { duration: 0 } : { duration: 1.6, repeat: Infinity, ease: 'easeInOut', delay: 0.2 }}
           />
         </div>
       </div>
@@ -1491,6 +1512,8 @@ export default function GenieWish() {
 
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const sealLockRef = useRef(false);
+  const transitionLockRef = useRef(false);
+  const pendingStepRef = useRef<0 | 1 | 2 | null>(null);
 
   const scheduleTimer = useCallback((fn: () => void, ms: number) => {
     const id = setTimeout(fn, ms);
@@ -1513,16 +1536,22 @@ export default function GenieWish() {
 
   const isModalOpen = phase !== null;
 
-  // Lock background document scroll cleanly while preserving scroll position
+  // Lock background document scroll cleanly while compensating scrollbar width to avoid horizontal jump
   useEffect(() => {
     if (!isModalOpen) return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyPaddingRight = document.body.style.paddingRight;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
     return () => {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
+      document.body.style.paddingRight = prevBodyPaddingRight;
     };
   }, [isModalOpen]);
 
@@ -1532,6 +1561,8 @@ export default function GenieWish() {
       if (state.plantedCount === 0 && prevState.plantedCount > 0) {
         clearAllTimers();
         sealLockRef.current = false;
+        transitionLockRef.current = false;
+        pendingStepRef.current = null;
         setPhase(null);
         setResumePhase('idle');
         setLetterStage('emerging');
@@ -1601,13 +1632,17 @@ export default function GenieWish() {
     };
   }, [requestTriggerId, submittedWishes]);
 
-  // Compute responsive envelope & card stack geometry
-  const envW = Math.min(400, Math.floor(vp.width * 0.9));
+  // Compute responsive envelope & card stack geometry across desktop, 720p, mobile & short landscape viewports
+  const maxEnvWForHeight = vp.height < 620 ? Math.floor((vp.height - 90) * 0.42 / 0.65) : 400;
+  const envW = Math.max(220, Math.min(400, Math.floor(vp.width * 0.9), maxEnvWForHeight));
   const envH = Math.round(envW * 0.65);
-  const cardW = Math.min(328, envW - 36);
-  const cardH = vp.height < 700 ? 252 : vp.height < 780 ? 276 : 302;
+  const cardW = Math.min(328, envW - 32);
+  const preferredCardH = vp.height < 700 ? 252 : vp.height < 780 ? 276 : 302;
+  const maxCardHForHeight = Math.max(176, vp.height - envH - 86);
+  const cardH = Math.min(preferredCardH, maxCardHForHeight);
+  const preventZoomFont = vp.width < 640;
 
-  const stackTop = Math.max(66, Math.round((vp.height - (cardH + 14 + envH)) / 2) + 22);
+  const stackTop = Math.max(60, Math.round((vp.height - (cardH + 14 + envH)) / 2) + 18);
   const loweredEnvOffsetY = Math.round(stackTop + cardH + 14 + envH / 2 - vp.height / 2);
 
   const envOffsetY =
@@ -1619,16 +1654,20 @@ export default function GenieWish() {
 
   // Helpers for opening / emerging / resealing choreography
   const startEmergeStep = useCallback((step: 0 | 1 | 2) => {
+    pendingStepRef.current = null;
     setPhase('writing');
     setActiveStep(step);
     setLetterStage('emerging');
     scheduleTimer(() => {
+      transitionLockRef.current = false;
       setLetterStage('writing');
-    }, reduced ? 160 : 580);
+    }, reduced ? 265 : 580);
   }, [reduced, scheduleTimer]);
 
   const handleOpenFromGarden = useCallback(() => {
     clearAllTimers();
+    transitionLockRef.current = false;
+    pendingStepRef.current = null;
     if (resumePhase === 'granted') {
       setPhase('granted');
       return;
@@ -1661,21 +1700,53 @@ export default function GenieWish() {
   const handleReturnToGarden = useCallback(() => {
     if (phase === 'sending') return;
     clearAllTimers();
+    transitionLockRef.current = false;
+
     if (phase === 'granted') {
       setResumePhase('granted');
     } else if (phase === 'sealed_ready' || phase === 'resealing') {
       setResumePhase('sealed_ready');
     } else if (phase === 'writing' || phase === 'opening') {
-      setResumePhase('writing');
+      if (pendingStepRef.current !== null) {
+        setActiveStep(pendingStepRef.current);
+        pendingStepRef.current = null;
+        setResumePhase('writing');
+      } else if (phase === 'writing' && letterStage === 'tucking') {
+        const nextUnsealed = sealed.findIndex(s => !s);
+        if (nextUnsealed === -1) {
+          setFlapOpen(false);
+          setFlapBehind(false);
+          setSealBroken(false);
+          setSealReformed(true);
+          setResumePhase('sealed_ready');
+        } else {
+          setActiveStep(nextUnsealed as 0 | 1 | 2);
+          setResumePhase('writing');
+        }
+      } else {
+        setResumePhase('writing');
+      }
     } else {
       setResumePhase('idle');
     }
     setPhase(null);
-  }, [clearAllTimers, phase]);
+  }, [clearAllTimers, letterStage, phase, sealed]);
+
+  useEffect(() => {
+    if (phase === null || phase === 'sending') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleReturnToGarden();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, handleReturnToGarden]);
 
   const handleSealBreak = useCallback(() => {
     if (phase !== 'idle' || sealLockRef.current) return;
     sealLockRef.current = true;
+    transitionLockRef.current = true;
     setSealBursting(true);
     setSealBroken(true);
     scheduleTimer(() => setSealBursting(false), 1500);
@@ -1683,8 +1754,9 @@ export default function GenieWish() {
     scheduleTimer(() => {
       setPhase('opening');
       setFlapOpen(true);
-      scheduleTimer(() => setFlapBehind(true), reduced ? 100 : 280);
-      scheduleTimer(() => startEmergeStep(0), reduced ? 240 : 760);
+      // Flap crosses -90deg edge-on at ~122ms along 850ms cubic-bezier(0.22, 1, 0.36, 1)
+      scheduleTimer(() => setFlapBehind(true), reduced ? 120 : 122);
+      scheduleTimer(() => startEmergeStep(0), reduced ? 270 : 760);
     }, reduced ? 120 : 280);
   }, [phase, reduced, scheduleTimer, startEmergeStep]);
 
@@ -1711,8 +1783,9 @@ export default function GenieWish() {
   }, [reduced, scheduleTimer]);
 
   const handleConfirmWish = useCallback(() => {
-    if (phase !== 'writing' || letterStage !== 'writing') return;
+    if (phase !== 'writing' || letterStage !== 'writing' || transitionLockRef.current) return;
     if (!wishes[activeStep].trim()) return;
+    transitionLockRef.current = true;
 
     const nextSealed = [...sealed] as [boolean, boolean, boolean];
     nextSealed[activeStep] = true;
@@ -1722,7 +1795,7 @@ export default function GenieWish() {
     setUnlockedStep(nextUnlocked);
     setLetterStage('tucking');
 
-    scheduleTimer(() => triggerCushionBounce(), reduced ? 100 : 380);
+    scheduleTimer(() => triggerCushionBounce(), reduced ? 130 : 500);
 
     scheduleTimer(() => {
       const nextUnsealed = nextSealed.findIndex(s => !s);
@@ -1731,14 +1804,16 @@ export default function GenieWish() {
       } else {
         setPhase('resealing');
         setFlapOpen(false);
-        scheduleTimer(() => setFlapBehind(false), reduced ? 80 : 260);
+        // Closing flap crosses -90deg edge-on at ~102ms along 850ms cubic-bezier(0.22, 1, 0.36, 1)
+        scheduleTimer(() => setFlapBehind(false), reduced ? 125 : 105);
         scheduleTimer(() => {
           setSealBroken(false);
           setSealReformed(true);
+          transitionLockRef.current = false;
           setPhase('sealed_ready');
-        }, reduced ? 220 : 720);
+        }, reduced ? 270 : 720);
       }
-    }, reduced ? 200 : 580);
+    }, reduced ? 265 : 580);
   }, [
     activeStep,
     letterStage,
@@ -1753,23 +1828,28 @@ export default function GenieWish() {
   ]);
 
   const handleSelectStepPill = useCallback((targetIdx: 0 | 1 | 2) => {
+    if (transitionLockRef.current) return;
     if (phase === 'writing') {
       if (letterStage !== 'writing' || targetIdx === activeStep) return;
       if (!sealed[targetIdx] && targetIdx > unlockedStep) return;
 
+      transitionLockRef.current = true;
+      pendingStepRef.current = targetIdx;
       setLetterStage('tucking');
-      scheduleTimer(() => triggerCushionBounce(), reduced ? 100 : 380);
-      scheduleTimer(() => startEmergeStep(targetIdx), reduced ? 200 : 580);
+      scheduleTimer(() => triggerCushionBounce(), reduced ? 130 : 500);
+      scheduleTimer(() => startEmergeStep(targetIdx), reduced ? 265 : 580);
       return;
     }
 
     if (phase === 'sealed_ready') {
+      transitionLockRef.current = true;
+      pendingStepRef.current = targetIdx;
       setPhase('opening');
       setSealBroken(true);
       setSealReformed(false);
       setFlapOpen(true);
-      scheduleTimer(() => setFlapBehind(true), reduced ? 100 : 280);
-      scheduleTimer(() => startEmergeStep(targetIdx), reduced ? 240 : 740);
+      scheduleTimer(() => setFlapBehind(true), reduced ? 120 : 122);
+      scheduleTimer(() => startEmergeStep(targetIdx), reduced ? 270 : 740);
     }
   }, [
     activeStep,
@@ -1784,13 +1864,15 @@ export default function GenieWish() {
   ]);
 
   const handleGrant = useCallback(() => {
-    if (phase !== 'sealed_ready' || !sealed.every(Boolean)) return;
+    if (phase !== 'sealed_ready' || !sealed.every(Boolean) || transitionLockRef.current) return;
+    transitionLockRef.current = true;
     setSubmittedWishes([...wishes] as [string, string, string]);
     setResponses([]);
     setLoadingResponses(true);
     setRequestTriggerId(id => id + 1);
     setPhase('sending');
     scheduleTimer(() => {
+      transitionLockRef.current = false;
       setPhase('granted');
     }, reduced ? 350 : 1350);
   }, [phase, reduced, scheduleTimer, sealed, wishes]);
@@ -1828,10 +1910,10 @@ export default function GenieWish() {
               onClick={handleOpenFromGarden}
               whileHover={{ scale: 1.04 }}
               whileTap={{ scale: 0.95 }}
-              className="flex items-center gap-2.5 px-5 py-2.5 rounded-full cursor-pointer shadow-[0_12px_36px_rgba(139,0,0,0.28)] border border-rose-200/80 bg-white/85 backdrop-blur-xl text-slate-800 hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              className="flex items-center gap-2 sm:gap-2.5 px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-full cursor-pointer shadow-[0_12px_36px_rgba(139,0,0,0.28)] border border-rose-200/80 bg-white/85 backdrop-blur-xl text-slate-800 hover:bg-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
             >
               <span
-                className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] text-amber-100 shrink-0"
+                className="w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-[11px] text-amber-100 shrink-0"
                 style={{
                   background: 'radial-gradient(circle at 35% 30%, #D42040 0%, #8B0000 100%)',
                   boxShadow: '0 2px 8px rgba(139,0,0,0.45)',
@@ -1840,7 +1922,7 @@ export default function GenieWish() {
               >
                 ✦
               </span>
-              <span className="font-playfair italic text-sm tracking-wide whitespace-nowrap">
+              <span className="font-playfair italic text-xs sm:text-sm tracking-wide whitespace-nowrap">
                 {promptLabel}
               </span>
             </motion.button>
@@ -1862,25 +1944,27 @@ export default function GenieWish() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.4 }}
-            className="fixed top-4 inset-x-0 px-4 sm:px-6 z-[58] flex flex-wrap items-center justify-between gap-2 pointer-events-none"
+            className="fixed top-3.5 sm:top-4 inset-x-0 px-3 sm:px-6 z-[58] flex flex-nowrap items-center justify-between gap-2 pointer-events-none"
           >
             <button
               type="button"
               onClick={handleReturnToGarden}
               className={[
-                'pointer-events-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-playfair italic tracking-wide transition-colors cursor-pointer focus:outline-none focus-visible:ring-2',
+                'pointer-events-auto inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-full text-[11px] sm:text-xs font-playfair italic tracking-wide whitespace-nowrap shrink-0 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2',
                 phase === 'granted'
                   ? 'bg-white/80 text-slate-800 border border-rose-200/70 hover:bg-white shadow-sm focus-visible:ring-rose-400'
                   : 'bg-slate-900/65 text-amber-50/90 border border-white/15 hover:bg-slate-900/85 hover:text-white backdrop-blur-md focus-visible:ring-amber-300',
               ].join(' ')}
             >
               <span aria-hidden="true">←</span>
-              <span>Return to Garden</span>
+              <span>
+                <span className="hidden min-[420px]:inline">Return to </span>Garden
+              </span>
             </button>
 
             {showStepPills && (
               <div
-                className="pointer-events-auto flex items-center gap-1.5 bg-slate-900/60 backdrop-blur-md border border-white/15 rounded-full p-1"
+                className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 bg-slate-900/60 backdrop-blur-md border border-white/15 rounded-full p-1 shrink-0"
                 role="tablist"
                 aria-label="Wish letters"
               >
@@ -1899,7 +1983,7 @@ export default function GenieWish() {
                       disabled={!isReachable || isCurrent}
                       onClick={() => handleSelectStepPill(idx)}
                       className={[
-                        'px-2.5 sm:px-3 py-1 rounded-full font-playfair text-[11px] tracking-wide transition-all flex items-center gap-1',
+                        'px-2 sm:px-3 py-1 rounded-full font-playfair text-[10.5px] sm:text-[11px] tracking-wide whitespace-nowrap transition-all flex items-center gap-1',
                         isCurrent
                           ? 'bg-amber-100 text-slate-900 font-medium shadow-sm cursor-default'
                           : isReachable
@@ -1952,6 +2036,7 @@ export default function GenieWish() {
                 cardW={cardW}
                 cardH={cardH}
                 envOffsetY={envOffsetY}
+                preventZoomFont={preventZoomFont}
                 wishes={wishes}
                 sealed={sealed}
                 onSealBreak={handleSealBreak}
@@ -1965,12 +2050,20 @@ export default function GenieWish() {
                   <motion.p
                     key="break-label"
                     initial={{ opacity: 0, x: '-50%', y: 6 }}
-                    animate={{ opacity: [0.72, 1, 0.72], x: '-50%', y: 0 }}
+                    animate={
+                      reduced
+                        ? { opacity: 0.92, x: '-50%', y: 0 }
+                        : { opacity: [0.72, 1, 0.72], x: '-50%', y: 0 }
+                    }
                     exit={{ opacity: 0, x: '-50%', y: -4 }}
-                    transition={{
-                      opacity: { duration: 2.8, repeat: Infinity, ease: 'easeInOut' },
-                      y: { duration: 0.45 },
-                    }}
+                    transition={
+                      reduced
+                        ? { duration: 0.2 }
+                        : {
+                            opacity: { duration: 2.8, repeat: Infinity, ease: 'easeInOut' },
+                            y: { duration: 0.45 },
+                          }
+                    }
                     className="absolute left-1/2 font-playfair italic tracking-[0.2em] uppercase text-amber-100/95 pointer-events-none text-center whitespace-nowrap"
                     style={{ top: envH + 26, fontSize: 11 }}
                   >

@@ -1,7 +1,7 @@
 'use client';
 import { useRef, useEffect, useState, useCallback } from 'react';
 import Image from 'next/image';
-import { motion, useSpring, useTransform, MotionValue, AnimatePresence } from 'framer-motion';
+import { motion, useSpring, useTransform, MotionValue, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { useStoryStore } from '@/store/useStoryStore';
 
 // ─────────────────────────────────────────────────────────────
@@ -122,9 +122,11 @@ function PolaroidCard({
   interactive?: boolean;
 }) {
   const { ref, transform } = useTilt3D(isHero ? 22 : 14);
+  const reduced = useReducedMotion();
 
   return (
     <motion.div
+      aria-hidden={!visible}
       initial={{ opacity: 0, y: isHero ? 24 : -24, scale: isHero ? 0.9 : 0.88, rotate: d.rotate - 3 }}
       animate={
         visible
@@ -133,8 +135,8 @@ function PolaroidCard({
       }
       exit={{ opacity: 0, scale: 0.92, filter: 'blur(8px)' }}
       transition={{
-        delay: visible && !isHero ? d.delay : 0,
-        duration: isHero ? 0.65 : 0.65,
+        delay: visible && !isHero && !reduced ? d.delay : 0,
+        duration: reduced ? 0.2 : 0.65,
         ease: [0.22, 1, 0.36, 1],
       }}
       className={`${interactive ? 'pointer-events-auto' : 'pointer-events-none'} origin-center`}
@@ -143,7 +145,7 @@ function PolaroidCard({
       <motion.div
         ref={ref}
         style={{ transform, transformStyle: 'preserve-3d' }}
-        className="relative cursor-pointer select-none"
+        className={`relative select-none ${interactive ? 'cursor-pointer' : 'cursor-default'}`}
       >
         {/* Floor shadow BEFORE card face in DOM order with -z-10 so opacity flattening never occludes photo */}
         <div
@@ -159,7 +161,7 @@ function PolaroidCard({
           className={[
             'relative flex flex-col items-center gap-0 rounded-[3px]',
             'shadow-[0_12px_40px_-8px_rgba(0,0,0,0.22),0_2px_8px_rgba(0,0,0,0.10)]',
-            isHero ? 'p-3.5 pb-7 md:p-5 md:pb-10' : 'p-1.5 pb-2.5 sm:p-2 sm:pb-3.5 md:p-2.5 md:pb-5',
+            isHero ? 'p-3.5 pb-7 md:p-5 md:pb-10' : 'p-1 pb-2 sm:p-2 sm:pb-3.5 md:p-2.5 md:pb-5',
           ].join(' ')}
           style={{
             background: 'linear-gradient(160deg, #fdfbf6 0%, #f8f3ec 100%)',
@@ -169,8 +171,8 @@ function PolaroidCard({
           <div
             className="absolute -top-[8px] md:-top-[10px] left-1/2 -translate-x-1/2 z-20"
             style={{
-              width: isHero ? 72 : 34,
-              height: isHero ? 32 : 16,
+              width: isHero ? 72 : 30,
+              height: isHero ? 32 : 14,
               background: `hsla(${d.hue}, 70%, 85%, 0.55)`,
               backdropFilter: 'blur(2px)',
               transform: `rotate(${d.rotate * -0.6}deg)`,
@@ -183,7 +185,7 @@ function PolaroidCard({
               'relative overflow-hidden flex items-center justify-center bg-slate-100',
               isHero
                 ? 'w-[min(340px,74vw)] h-[min(390px,44dvh)]'
-                : 'w-[60px] h-[70px] sm:w-[76px] sm:h-[88px] md:w-[96px] md:h-[112px]',
+                : 'w-[46px] h-[54px] sm:w-[76px] sm:h-[88px] md:w-[96px] md:h-[112px]',
             ].join(' ')}
             style={{
               boxShadow: 'inset 0 1px 4px rgba(0,0,0,0.08)',
@@ -225,7 +227,7 @@ function PolaroidCard({
           <p
             className={[
               'text-center font-playfair italic text-slate-800 leading-none drop-shadow-sm',
-              isHero ? 'mt-3 text-2xl md:text-4xl' : 'mt-1.5 md:mt-2.5 text-[10px] sm:text-xs md:text-sm',
+              isHero ? 'mt-3 text-2xl md:text-4xl' : 'mt-1 sm:mt-1.5 md:mt-2.5 text-[8.5px] sm:text-xs md:text-sm',
             ].join(' ')}
             style={{ letterSpacing: '0.04em' }}
           >
@@ -236,7 +238,7 @@ function PolaroidCard({
               'text-center font-medium text-slate-600 leading-snug transition-opacity duration-300',
               isHero
                 ? 'mt-2 md:mt-3 text-sm md:text-xl max-w-[min(320px,72vw)]'
-                : 'mt-0.5 md:mt-1 text-[7px] sm:text-[8.5px] md:text-[10px] max-w-[60px] sm:max-w-[78px] md:max-w-[96px]',
+                : 'mt-0.5 md:mt-1 text-[6.5px] sm:text-[8.5px] md:text-[10px] max-w-[46px] sm:max-w-[78px] md:max-w-[96px]',
             ].join(' ')}
             style={{ letterSpacing: '0.04em', opacity: 0.9 }}
           >
@@ -268,25 +270,31 @@ function ArtisanalChocolate({
 }) {
   const [hovered, setHovered] = useState(false);
   const { ref, transform } = useTilt3D(isHero ? 22 : 18);
+  const reduced = useReducedMotion();
 
   return (
     <motion.div
+      aria-hidden={!visible}
       initial={{ opacity: 0, scale: 0.85, x: isHero ? 0 : 32 }}
       animate={visible ? { opacity: 1, scale: 1, x: 0 } : { opacity: 0, scale: 0.85, x: isHero ? 0 : 32 }}
-      transition={{ type: 'spring', stiffness: 100, damping: 18, delay: isHero ? t.delay * 0.6 : 0 }}
+      transition={
+        reduced
+          ? { duration: 0.2 }
+          : { type: 'spring', stiffness: 100, damping: 18, delay: isHero ? t.delay * 0.6 : 0 }
+      }
       className={[
-        interactive ? 'pointer-events-auto' : 'pointer-events-none',
-        'flex group cursor-pointer',
+        interactive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none cursor-default',
+        'flex group',
         isHero ? 'flex-col items-center gap-3' : 'flex-row items-center justify-end gap-2.5',
       ].join(' ')}
-      onHoverStart={() => setHovered(true)}
+      onHoverStart={() => { if (interactive) setHovered(true); }}
       onHoverEnd={() => setHovered(false)}
     >
       {!isHero && (
         <motion.span
           initial={false}
-          animate={{ opacity: hovered ? 1 : 0, x: hovered ? 0 : 10, filter: hovered ? 'blur(0px)' : 'blur(4px)' }}
-          className="font-playfair italic text-slate-800 tracking-wider whitespace-nowrap bg-white/70 backdrop-blur-sm px-2 py-0.5 rounded-sm shadow-sm"
+          animate={{ opacity: hovered && interactive ? 1 : 0, x: hovered && interactive ? 0 : 10, filter: hovered && interactive ? 'blur(0px)' : 'blur(4px)' }}
+          className="pointer-events-none font-playfair italic text-slate-800 tracking-wider whitespace-nowrap bg-white/70 backdrop-blur-sm px-2 py-0.5 rounded-sm shadow-sm"
           style={{ fontSize: 11 }}
         >
           {t.label}
@@ -298,7 +306,7 @@ function ArtisanalChocolate({
         <div
           className={[
             'relative rounded-[8px] shadow-lg flex items-center justify-center overflow-hidden border border-white/25 bg-[#1a0f08]',
-            isHero ? 'w-[68px] h-[68px] md:w-[76px] md:h-[76px]' : 'w-[42px] h-[42px] md:w-[50px] md:h-[50px]',
+            isHero ? 'w-[68px] h-[68px] md:w-[76px] md:h-[76px]' : 'w-[38px] h-[38px] sm:w-[44px] sm:h-[44px] md:w-[50px] md:h-[50px]',
           ].join(' ')}
         >
           <Image
@@ -369,60 +377,60 @@ export default function EasterEggs() {
         />
 
         {/* Top Corner Row */}
-        <div className="absolute inset-x-0 top-0 flex justify-between items-start px-3 sm:px-5 md:px-10 pt-4 md:pt-6">
-          <div className="w-[74px] sm:w-[94px] md:w-[118px]">
+        <div className="absolute inset-x-0 top-0 flex justify-between items-start px-2.5 sm:px-5 md:px-10 pt-3 sm:pt-4 md:pt-6">
+          <div className="w-[56px] sm:w-[94px] md:w-[118px]">
             {heroIndex !== 0 && (
               <PolaroidCard
                 d={DESTINATIONS[0]}
                 visible={visible && plantedCount >= 1}
-                interactive={cornerInteractive}
+                interactive={cornerInteractive && visible && plantedCount >= 1}
               />
             )}
           </div>
-          <div className="w-[74px] sm:w-[94px] md:w-[118px]">
+          <div className="w-[56px] sm:w-[94px] md:w-[118px]">
             {heroIndex !== 1 && (
               <PolaroidCard
                 d={DESTINATIONS[1]}
                 visible={visible && plantedCount >= 2}
-                interactive={cornerInteractive}
+                interactive={cornerInteractive && visible && plantedCount >= 2}
               />
             )}
           </div>
         </div>
 
-        {/* Bottom Corner Row — safely above AudioToggle (bottom-6/8 + 48px) */}
-        <div className="absolute inset-x-0 bottom-[86px] md:bottom-[96px] flex justify-between items-end px-3 sm:px-5 md:px-10">
+        {/* Bottom Corner Row — safely above AudioToggle (bottom-6/8 + 48px) and clear of mobile SeedOrb */}
+        <div className="absolute inset-x-0 bottom-[86px] md:bottom-[96px] flex justify-between items-end px-2.5 sm:px-5 md:px-10">
           {/* Bottom-left group: Paris + Switzerland visible on all breakpoints */}
-          <div className="flex gap-2 sm:gap-3 md:gap-5 items-end">
-            <div className="w-[74px] sm:w-[94px] md:w-[118px]">
+          <div className="flex gap-1.5 sm:gap-3 md:gap-5 items-end">
+            <div className="w-[56px] sm:w-[94px] md:w-[118px]">
               {heroIndex !== 2 && (
                 <PolaroidCard
                   d={DESTINATIONS[2]}
                   visible={visible && plantedCount >= 3}
-                  interactive={cornerInteractive}
+                  interactive={cornerInteractive && visible && plantedCount >= 3}
                 />
               )}
             </div>
-            <div className="w-[74px] sm:w-[94px] md:w-[118px]">
+            <div className="w-[56px] sm:w-[94px] md:w-[118px]">
               {heroIndex !== 3 && (
                 <PolaroidCard
                   d={DESTINATIONS[3]}
                   visible={visible && plantedCount >= 4}
-                  interactive={cornerInteractive}
+                  interactive={cornerInteractive && visible && plantedCount >= 4}
                 />
               )}
             </div>
           </div>
 
           {/* Bottom-right: Truffles column */}
-          <div className="flex flex-col gap-2 md:gap-3 items-end">
+          <div className="flex flex-col gap-1.5 sm:gap-2 md:gap-3 items-end">
             {TREATS.map((t) => (
-              <div key={t.label} className="h-[42px] md:h-[50px] flex items-center">
+              <div key={t.label} className="h-[38px] sm:h-[44px] md:h-[50px] flex items-center">
                 {heroIndex !== 4 && (
                   <ArtisanalChocolate
                     t={t}
                     visible={visible && plantedCount >= 5}
-                    interactive={cornerInteractive}
+                    interactive={cornerInteractive && visible && plantedCount >= 5}
                   />
                 )}
               </div>

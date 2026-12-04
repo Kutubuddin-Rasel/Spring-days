@@ -161,7 +161,7 @@ export default function StoryOverlay() {
               height="22"
               viewBox="0 0 16 22"
               fill="none"
-              className="animate-bounce opacity-75"
+              className="motion-safe:animate-bounce opacity-75"
               aria-hidden="true"
             >
               <path
